@@ -171,7 +171,7 @@ public class CharredPigeon extends Monster implements Enemy {
             return;
         }
 
-        if (Config.Server.CHARRED_PIGEON_CONVERT_INTO_REGULAR.get() && level() instanceof ServerLevel serverLevel) {
+        if (level() instanceof ServerLevel serverLevel && Config.Server.CHARRED_PIGEON_CONVERT_INTO_REGULAR.get()) {
             if (canConvert()) {
                 timeInSafeDimension++;
 

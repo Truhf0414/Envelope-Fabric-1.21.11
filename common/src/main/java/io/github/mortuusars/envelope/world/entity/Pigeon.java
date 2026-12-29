@@ -332,7 +332,7 @@ public class Pigeon extends Animal implements FlyingAnimal, PhysicalCourier, Con
             setEatingTicks(0);
         }
 
-        if (Config.Server.PIGEON_CONVERT_INTO_CHARRED.get() && level() instanceof ServerLevel serverLevel) {
+        if (level() instanceof ServerLevel serverLevel && Config.Server.PIGEON_CONVERT_INTO_CHARRED.get()) {
             if (canConvert()) {
                 timeInUltraWarmDimension++;
             } else {

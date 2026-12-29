@@ -1,12 +1,18 @@
 package io.github.mortuusars.envelope.gametest;
 
+import io.github.mortuusars.envelope.Config;
 import io.github.mortuusars.envelope.Envelope;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.recipe.v1.FabricRecipeManager;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,6 +29,7 @@ import java.util.List;
  *     <li>writes how many mailing recipes it received, and their ids ({@code external_recipes.txt})</li>
  *     <li>writes {@code external_joined.txt}, then waits for {@code external_go.txt} (the script has by then placed a
  *     mailbox in front of the player), right clicks and expects the mailbox screen</li>
+ *     <li>loses the connection while a pigeon and a charred pigeon (placed by the script) are in the world</li>
  * </ul>
  */
 final class ExternalServer {
@@ -71,6 +78,12 @@ final class ExternalServer {
                 if (client.screen != null) client.screen.onClose();
             });
             context.waitTicks(10);
+
+            for (String failure : context.computeOnClient(ExternalServer::tickBirdsAfterConnectionLoss)) {
+                lines.add("FAIL  " + failure);
+                problems.add("external server: " + failure);
+            }
+            lines.add("      (connection loss with pigeons in the world: checked)");
         } catch (Throwable e) {
             lines.add("FAIL  " + e);
             problems.add("external server: " + e);
@@ -87,5 +100,48 @@ final class ExternalServer {
             }
         }
         EnvelopeClientGameTest.write(results.resolve("external_server.txt"), lines);
+    }
+
+    /**
+     * When the connection closes, Forge Config API Port unloads the synced server config from the network thread, while
+     * the client world stays until the client notices. Entities ticked in between must not need the server config.
+     * Only a server in another process shows this: in one process both sides share the config.
+     */
+    private static List<String> tickBirdsAfterConnectionLoss(Minecraft client) throws InterruptedException {
+        List<Entity> birds = new ArrayList<>();
+        for (EntityType<?> type : List.of(Envelope.EntityTypes.PIGEON.get(), Envelope.EntityTypes.CHARRED_PIGEON.get())) {
+            int before = birds.size();
+            client.level.entitiesForRendering().forEach(entity -> {
+                if (entity.getType() == type && entity instanceof Mob mob && !mob.isNoAi()) birds.add(entity);
+            });
+            if (birds.size() == before) {
+                return List.of("connection loss: no " + type + " with AI in the client world, nothing was tested");
+            }
+        }
+        if (!Config.Server.SPEC.isLoaded()) {
+            return List.of("connection loss: the server config was not loaded while connected");
+        }
+
+        client.getConnection().getConnection().disconnect(Component.literal("connection loss test"));
+        for (int i = 0; i < 500 && Config.Server.SPEC.isLoaded(); i++) {
+            Thread.sleep(10);
+        }
+        if (Config.Server.SPEC.isLoaded()) {
+            return List.of("connection loss: the server config was not unloaded, nothing was tested");
+        }
+
+        List<String> failures = new ArrayList<>();
+        for (Entity bird : birds) {
+            try {
+                client.level.guardEntityTick(client.level::tickNonPassenger, bird);
+            } catch (Throwable e) {
+                Throwable cause = e.getCause() != null ? e.getCause() : e;
+                String where = java.util.Arrays.stream(cause.getStackTrace())
+                      .filter(frame -> frame.getClassName().startsWith("io.github.mortuusars.envelope."))
+                      .findFirst().map(StackTraceElement::toString).orElse("?");
+                failures.add("connection loss: ticking " + bird.getType() + " threw " + cause + " at " + where);
+            }
+        }
+        return failures;
     }
 }

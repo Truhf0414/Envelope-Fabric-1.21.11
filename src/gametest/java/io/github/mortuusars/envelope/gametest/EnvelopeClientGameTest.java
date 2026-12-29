@@ -71,6 +71,7 @@ public class EnvelopeClientGameTest implements FabricClientGameTest {
             ScreenShots.run(context, singleplayer, problems);
             ContainerClicks.run(context, singleplayer, results, problems);
             MailServices.run(context, singleplayer, results, problems);
+            PigeonConversion.run(context, singleplayer, results, problems);
 
             singleplayer.getServer().runOnServer(WorldState::populate);
             // Let the mail service pick up the new delivery (pending couriers become active on its next tick)
